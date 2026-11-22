@@ -94,6 +94,11 @@
       "id": "234_guard_profanity_text",
       "schema_after": "dc3bf000b3ee878ece0fc82345327dca682cf685edc1791b44fbf858d62a5290",
       "sha256": "fe418e96bbda1973999c444fc28ff50b6f54c5ba73148703df60ccb4d7e00c10"
+    },
+    {
+      "id": "235_synonyms_practice",
+      "schema_after": "dc3bf000b3ee878ece0fc82345327dca682cf685edc1791b44fbf858d62a5290",
+      "sha256": "114806370347b30e623d06225bf156bd39b847a9ff57ee6594e2e9841ef08644"
     }
   ],
   "postgres": {
@@ -108,5 +113,5 @@
     "pg_dump_version": "18.6",
     "server_version": "18.6"
   },
-  "release": "R234"
+  "release": "R235"
 }

@@ -99,6 +99,10 @@ BM25-style ranking with synonym expansion, then an A/B/C decision:
   (entity groups only; interrogative groups are NOT expanded — expanding them
   floods the OR-query and collapses the top1↔top2 margin). Rank active variants
   with `ts_rank_cd`, aggregate variants → entries.
+  A group helps only when its words are rare in the corpus: a word present in most
+  entries of a pack (e.g. "test" or "JPZ" in the admission-exam pack) turns every
+  one of them into a near match, so such words stay out of groups (migration 235
+  checks this for its practice groups).
 - **coverage** = IDF-weighted share of the query's CONTENT concepts present in the top entry; a plain share is used only when no usable weights exist. **margin** =
   `(rank1 − rank2) / rank1`.
 - Decision:
@@ -172,9 +176,10 @@ SHORTEST curated questions as topics, so uncategorised small talk ("Ahoj",
 "Pardon") would become its first topics.
 
 **Rollout order.** First the search image with the parameters and migrations
-229–234 (`setup.py install` applies release R234; 233 makes the capabilities
+229–235 (`setup.py install` applies release R235; 233 makes the capabilities
 answer introduce the assistant as EDU-AI's instead of the school's, 234 takes
-the admission exam out of the refusal of rude words, which every chat shows), then
+the admission exam out of the refusal of rude words, which every chat shows, 235
+adds the synonym groups for asking where to practise), then
 the packs with the category. An entry of a category that is excluded but whose code the portal does
 not know yet is rejected at import.
 
