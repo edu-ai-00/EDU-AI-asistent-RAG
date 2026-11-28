@@ -176,10 +176,11 @@ SHORTEST curated questions as topics, so uncategorised small talk ("Ahoj",
 "Pardon") would become its first topics.
 
 **Rollout order.** First the search image with the parameters and migrations
-229–235 (`setup.py install` applies release R235; 233 makes the capabilities
+229–236 (`setup.py install` applies release R236; 233 makes the capabilities
 answer introduce the assistant as EDU-AI's instead of the school's, 234 takes
 the admission exam out of the refusal of rude words, which every chat shows, 235
-adds the synonym groups for asking where to practise), then
+adds the synonym groups for asking where to practise, 236 adds questions about
+the app to the meta list and two insults to the profanity list), then
 the packs with the category. An entry of a category that is excluded but whose code the portal does
 not know yet is rejected at import.
 

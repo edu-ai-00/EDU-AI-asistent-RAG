@@ -99,6 +99,11 @@
       "id": "235_synonyms_practice",
       "schema_after": "dc3bf000b3ee878ece0fc82345327dca682cf685edc1791b44fbf858d62a5290",
       "sha256": "114806370347b30e623d06225bf156bd39b847a9ff57ee6594e2e9841ef08644"
+    },
+    {
+      "id": "236_meta_app_questions_blocklist",
+      "schema_after": "dc3bf000b3ee878ece0fc82345327dca682cf685edc1791b44fbf858d62a5290",
+      "sha256": "5a7a1b2c8d2e54e79bf3baa04a1ea83bc0dce8c56dc506bc82683b62d39c7967"
     }
   ],
   "postgres": {
@@ -113,5 +118,5 @@
     "pg_dump_version": "18.6",
     "server_version": "18.6"
   },
-  "release": "R235"
+  "release": "R236"
 }

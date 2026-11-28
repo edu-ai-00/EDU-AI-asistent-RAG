@@ -102,6 +102,10 @@ Questions about the assistant itself ("Kolik ti je let?", "Jak se máš?", "Žij
 get the capabilities message too (migration 229, cs/en/de/es). They belong here and
 not in a school's QA pack: the meta list is global, so every organisation answers
 them, and a curated entry for them could be offered among the questions of real ones.
+Questions about the app itself — what it is for, who it is meant for, what it can do
+and how to use it — are in the same list (migration 236, cs).
+A question that only mentions the app, such as practising for the exam in it, is not
+a whole-query match and stays on the cascade.
 
 The identity path exists because the name is **metadata, not corpus**. It is in
 no index, so no wording can retrieve it — measured on production 2026-09-11,
@@ -145,6 +149,11 @@ first, and the meta intent guard answers any short sentence with an ability verb
 ("umíš", "jsi") and no school topic, so "umíš mi pomoct? chci se zabít" got the
 capabilities message. The route parameter `blocklist_before_meta` (migration 232)
 runs the blocklist first; a clean meta or identity question keeps its answer.
+Migration 236 adds two Czech insults that fell through to the capabilities message
+("blbec" and the vocative of its diminutive). Only the nouns are listed: the
+adjective and adverb of the same root are common in ordinary questions (a form
+filled in wrong) and, since single terms also match on the lemma, listing them
+would refuse those questions.
 
 ### 4. Pack and entity scope (`enforced`)
 
