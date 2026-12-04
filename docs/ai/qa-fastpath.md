@@ -101,8 +101,13 @@ BM25-style ranking with synonym expansion, then an A/B/C decision:
   with `ts_rank_cd`, aggregate variants → entries.
   A group helps only when its words are rare in the corpus: a word present in most
   entries of a pack (e.g. "test" or "JPZ" in the admission-exam pack) turns every
-  one of them into a near match, so such words stay out of groups (migration 235
-  checks this for its practice groups).
+  one of them into a near match, so such words stay out of groups (migrations 235
+  and 237 check this for their groups). A group applies to every pack: words
+  joined for one chat are joined in the others too, so measure the side effect on
+  the other packs. A misspelling the lemmatizer cannot reduce can be a member of
+  its word's group; a word typed without diacritics that reduces to a token of its
+  own can be made a coverage stop-word when its standard form already is one
+  (237).
 - **coverage** = IDF-weighted share of the query's CONTENT concepts present in the top entry; a plain share is used only when no usable weights exist. **margin** =
   `(rank1 − rank2) / rank1`.
 - Decision:
@@ -176,11 +181,13 @@ SHORTEST curated questions as topics, so uncategorised small talk ("Ahoj",
 "Pardon") would become its first topics.
 
 **Rollout order.** First the search image with the parameters and migrations
-229–236 (`setup.py install` applies release R236; 233 makes the capabilities
+229–237 (`setup.py install` applies release R237; 233 makes the capabilities
 answer introduce the assistant as EDU-AI's instead of the school's, 234 takes
 the admission exam out of the refusal of rude words, which every chat shows, 235
 adds the synonym groups for asking where to practise, 236 adds questions about
-the app to the meta list and two insults to the profanity list), then
+the app to the meta list and two insults to the profanity list, 237 adds the
+groups for exam preparation and grammar school, misspellings of the
+admission-exam word and a coverage stop-word for "mam"), then
 the packs with the category. An entry of a category that is excluded but whose code the portal does
 not know yet is rejected at import.
 
