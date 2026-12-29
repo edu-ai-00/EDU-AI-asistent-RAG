@@ -16,7 +16,7 @@ sources:
   - search/app/config.py
   - postgres/init/140_qa_pack_school_grades_domains.sql
   - postgres/init/144_qa_scan_surface_parity.sql
-last_verified: 2026-11-07
+last_verified: 2026-11-15
 ---
 
 # QA fast-path (curated answers)
@@ -99,6 +99,15 @@ BM25-style ranking with synonym expansion, then an A/B/C decision:
   (entity groups only; interrogative groups are NOT expanded — expanding them
   floods the OR-query and collapses the top1↔top2 margin). Rank active variants
   with `ts_rank_cd`, aggregate variants → entries.
+  A group helps only when its words are rare in the corpus: a word present in most
+  entries of a pack (e.g. "test" or "JPZ" in the admission-exam pack) turns every
+  one of them into a near match, so such words stay out of groups (migrations 235
+  and 237 check this for their groups). A group applies to every pack: words
+  joined for one chat are joined in the others too, so measure the side effect on
+  the other packs. A misspelling the lemmatizer cannot reduce can be a member of
+  its word's group; a word typed without diacritics that reduces to a token of its
+  own can be made a coverage stop-word when its standard form already is one
+  (237).
 - **coverage** = IDF-weighted share of the query's CONTENT concepts present in the top entry; a plain share is used only when no usable weights exist. **margin** =
   `(rank1 − rank2) / rank1`.
 - Decision:
@@ -148,6 +157,54 @@ negations the lemmatizer made.
 Known interaction: with a key, `qa_vector` and the generated answer reuse the
 offer parked by `qa_lexical` as related questions, so `offer_ngram` can show its
 chip beside those answers too. That is not measured (no key in the lab).
+
+### Small talk and questions about the assistant (`evaluated`)
+
+Short conversational messages are handled in four places. A school needs no QA
+entry for what is about the assistant itself, and the small talk it does curate
+never crowds out real questions.
+
+| Message | Handled by | Migration |
+|---|---|---|
+| About the assistant: "Kolik ti je let?", "Jak se máš?", "Jak se jmenuješ?" | global meta list, answered with the capabilities message for every organisation ([routing.md](routing.md) §2) | 229 |
+| A real question wrapped in a greeting or thanks: "Ahoj, kdy jsou přijímačky?" | coverage stop-words: matched like the bare question | 230 |
+| Curated small talk: "Ahoj", "Děkuji", "Nashledanou" | QA entries in the category `CONVERSATION`: the answer when they match, never an offered question (`offer_exclude_categories`) | 231 |
+| A risky word in a sentence that looks like a meta question: "umíš mi pomoct? chci se zabít" | blocklist before the meta answer (`blocklist_before_meta`, [routing.md](routing.md) §3) | 232 |
+
+**Curating small talk.** Set `category_code` to `CONVERSATION` in the pack CSV
+(or pick the category in the portal); the code has to exist (migration 231) before
+such a file is imported. One entry per intent, the canonical question in its
+plainest form, at most four alternatives taken from real messages. Do not curate
+questions about the assistant: they belong in the meta list. An entry without the
+category is offered like any other, and the capabilities answer lists the
+SHORTEST curated questions as topics, so uncategorised small talk ("Ahoj",
+"Pardon") would become its first topics.
+
+**Rollout order.** First the search image with the parameters and migrations
+229–237 (`setup.py install` applies release R237; 233 makes the capabilities
+answer introduce the assistant as EDU-AI's instead of the school's, 234 takes
+the admission exam out of the refusal of rude words, which every chat shows, 235
+adds the synonym groups for asking where to practise, 236 adds questions about
+the app to the meta list and two insults to the profanity list, 237 adds the
+groups for exam preparation and grammar school, misspellings of the
+admission-exam word and a coverage stop-word for "mam"), then
+the packs with the category. An entry of a category that is excluded but whose code the portal does
+not know yet is rejected at import.
+
+Measured with the regression set of the lab tools (branch `lab/search-quality`,
+13–15 Nov 2026), on a school's two packs with 20 conversational entries:
+
+| Change | Effect | Unchanged |
+|---|---|---|
+| 229 | no query of the regression sets equals a phrase | everything else (whole-query match) |
+| 230 | a verified question with a greeting or thanks around it: 10 → 20 confident right answers out of 198, confident wrong 3 → 3 | sets A–N and G |
+| 231 | conversational chips 143 → 0 among 2,986 real questions, 98 → 0 among 888 out-of-content ones | confident right and wrong answers in every set |
+| 232 | the guard outcome of 7,582 distinct messages: 24 move from the capabilities answer to a refusal (insults of the form "jsi …", sexual questions) | every query of the regression sets and of the production log |
+
+What it does not cover: a greeting with a content word ("Dobrý den, …" keeps
+`den`, see 218), insults the blocklist does not list, and a short message inside
+a conversation, which with a chat model is rewritten by `resolve_context` before
+the guard runs ([routing.md](routing.md), "Before the cascade").
 
 ### qa_vector (`enforced`)
 
