@@ -3,7 +3,8 @@
 | I need | Page |
 |---|---|
 | A clean install on Ubuntu | [CLEAN_INSTALL.md](CLEAN_INSTALL.md) |
-| Operational checks, QA export and backup requirements (without the backup and restore procedure) | [OPERATIONS_LINUX.md](OPERATIONS_LINUX.md) |
+| Update from R228 and check compatibility | [R237 release notes](releases/R237.md) · [Update procedure](OPERATIONS_LINUX.md#r228-to-r237) |
+| Operational checks, data transfer and backup requirements | [OPERATIONS_LINUX.md](OPERATIONS_LINUX.md) |
 | To develop and test | [DEVELOPMENT.md](DEVELOPMENT.md) · [ONBOARDING.md](../ONBOARDING.md) |
 | To prepare a release | [RELEASING.md](RELEASING.md) · [scope of verification](releases/public-source.md) |
 | To set up an organisation and data | [DATA_MODEL_AND_SETUP.md](DATA_MODEL_AND_SETUP.md) |

@@ -11,27 +11,35 @@ Before running, check the specific mode in the docstring: for example, `bootstra
 
 | Script | Purpose | Related documentation |
 |---|---|---|
-| `setup.py` | clean-install wizard: `plan` (read-only) and `install`; combines `install.py`, `host_preflight.py`, `bootstrap.py` and the role check, the school is selected in the browser | [CLEAN_INSTALL.md](../docs/CLEAN_INSTALL.md) |
+| `setup.py` | `plan` checks the layout. `install` creates or resumes an installation, runs bootstrap and verifies roles. | [Clean install](../docs/CLEAN_INSTALL.md) · [R228 to R237](../docs/OPERATIONS_LINUX.md#r228-to-r237) |
 | `prepare_ubuntu.sh` | preparation of a new Ubuntu host (Docker, Compose, tools) | [CLEAN_INSTALL.md](../docs/CLEAN_INSTALL.md) |
 | `host_preflight.py` | host checks before the first installation, hand-over to bootstrap, writing the subnet into `.env` | [OPERATIONS_LINUX.md](../docs/OPERATIONS_LINUX.md) |
 | `install.py` | offline preparation of the external installation configuration from a specific commit | [OPERATIONS_LINUX.md](../docs/OPERATIONS_LINUX.md) |
-| `bootstrap.py` | clean checkout → running stack with one idempotent command | [ONBOARDING.md](../ONBOARDING.md) |
+| `bootstrap.py` | The wizard invokes bootstrap after preparing the configuration, network and state. Step 4b updates the database. | [Linux operations](../docs/OPERATIONS_LINUX.md) |
 | `create_api_key.py` | Langflow key via REST into `.env` (called by bootstrap) | [ONBOARDING.md](../ONBOARDING.md) |
 | `import_flows.py` | import of the 6 flows from `langflow_flows/ingestion/`: without `--missing-only` it **overwrites** (PATCH) every existing flow, including manual edits; with `--missing-only` (how bootstrap calls it) it creates only the missing ones; a targeted replacement of changed nodes is `flow_rollout.py` | [ONBOARDING.md](../ONBOARDING.md) |
 | `smoke.py` | verification of a running stack without paid calls | [ONBOARDING.md](../ONBOARDING.md) |
 | `db_roles.py` | database role contract: SQL generator, check and takeover of an isolated synthetic installation | [b06-c2-role-contract.md](../docs/plans/b06-c2-role-contract.md) |
 | `eduai_layout.py`, `envfile.py`, `http_safe.py` | shared modules (installation location, `.env` editing, HTTP without following redirects); not run on their own | docstrings |
 
-## Databases, migrations and flows (isolated synthetic databases)
+## Databases, migrations and flows
 
-The migration runner is not used on production or on a school installation (see [AGENTS.md](../AGENTS.md)); the one exception is `bootstrap.py` step 4b, which registers a clean installation and applies the latest release while its database holds no school data.
+Run database updates through `python3 scripts/setup.py install`. For a new
+database, bootstrap registers B216. For a database with content but no registry,
+it first checks eligibility for adoption. For a registered database, it checks
+the history and applies pending migrations from the highest numbered manifest.
+
+For read-only checks of a registered installation, specify the target release.
+See [Linux operations](../docs/OPERATIONS_LINUX.md#r228-to-r237) for the
+sequence and expected results. Reserve manual writes and manifest generation
+for isolated synthetic databases.
 
 | Script | Purpose |
 |---|---|
-| `migrate.py`, `migrate.sh`, `eduai_migrate/` | migration registry and runner (`status`, `plan`, `apply`, generators); `migrate.sh` is a thin wrapper. Specification: [spec.migration-registry.md](../specs/active/spec.migration-registry.md) |
+| `migrate.py`, `migrate.sh`, `eduai_migrate/` | Read-only checks include `status`, `plan` and `adopt --check`. Bootstrap manages `init`, `adopt` and `apply`. See the [migration registry specification](../specs/active/spec.migration-registry.md). |
 | `flow_rollout.py` | targeted replacement of changed flow nodes from release A to B in an installed Langflow; it rejects anything that has diverged |
 | `gen_clean_install.sh` | regenerates `postgres/init_clean/` from a controlled reference database (generated files are not edited by hand) |
-| `align_existing_db.sh` | **unsupported, irreversible historical script for one specific database**: it runs `postgres/init` from 31 (does not skip 201/202), inserts the fixed entities `SKOLA_NOVA_VES…` and bulk-fills `legal_entity_code`; do not use on production or on a school installation, no supported upgrade exists |
+| `align_existing_db.sh` | Historical, irreversible script for one specific database. Do not use it to update an installation. |
 
 ## Network and nginx (R2, S2)
 

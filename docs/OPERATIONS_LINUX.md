@@ -1,9 +1,9 @@
 # EDU-AI — operations on Linux
 
-A new installation is prepared by the [wizard](CLEAN_INSTALL.md). The source, the
-configuration and the state have separate directories; operational secrets and data
-are not added to Git. Neither this guide nor the lab tools introduce a supported
-production upgrade.
+Start with [Clean installation](CLEAN_INSTALL.md) for a new Ubuntu host.
+For an existing installation, check the [starting release](releases/R237.md)
+and verify the backup and installation layout before updating.
+The wizard keeps the source, configuration and state in separate directories.
 
 ## Checking the running stack
 
@@ -62,17 +62,21 @@ does not document parity.
 
 ## Moving the application data to a new installation
 
-Rehearsed on a lab VM on 2026-10-13 (production data into a clean installation of
-this branch); a production cutover remains a separate, explicitly approved step.
-It applies when both databases have the same `edu_ai` schema; compare
-`pg_dump --schema-only --no-owner --no-privileges -n edu_ai -T edu_ai.schema_migration` of both first (the new
-installation's objects belong to the role contract's `edu_ai_owner`; the migration registry
-of a new installation is left out of the comparison; the `\restrict` and `\unrestrict`
-lines carry a random key per dump and always differ). If anything else differs,
-stop: a migration is a separate decision. Only the `edu_ai` database moves; Langflow's own database is
-not transferred (the flows come from the repository) and Bifrost's provider key
-is entered again in its UI. The new installation keeps its own roles, grants and
-secrets.
+Use this procedure for a registered source and an empty target with the
+same release and schema. For an R228 backup, restore into a separate R228
+installation, verify the restored data and then follow [R228 to R237](#r228-to-r237).
+For an unregistered source, check [B216 eligibility](#database-migrations-from-217-on-an-installation-with-data)
+before planning a transfer.
+
+Compare the schema dumps from both databases using
+`pg_dump --schema-only --no-owner --no-privileges -n edu_ai -T edu_ai.schema_migration`.
+Ignore the random keys on the `\restrict` and `\unrestrict` lines. Stop if
+the schemas differ. Check the registry separately against the matching
+release manifest.
+
+Only the application data moves. The new installation keeps its own
+database roles, grants, secrets and Langflow database. The repository
+supplies the flows. Configure the provider separately in Bifrost.
 
 1. On the source host, a data-only dump (read-only there):
    `docker exec edu_ai_postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d edu_ai --data-only -n edu_ai -Fc' > edu_ai_data.dump`.
@@ -81,19 +85,16 @@ secrets.
 3. In ONE transaction, as the database superuser of the target container: `TRUNCATE`
    every table of schema `edu_ai` (`RESTART IDENTITY CASCADE`), then load the SQL that
    `pg_restore --data-only --disable-triggers` produces from the dump. A failure leaves
-   the target unchanged. This replaces the target's migration registry rows with the
-   source's: from now on the target holds the source's data, including its settings, and
-   is an installation with data like the source. A source without a registry (never taken
-   over) leaves the target's registry empty; drop that empty table
-   (`DROP TABLE edu_ai.schema_migration;`) so that step 4b takes the target over, which
-   needs the B216 schema (a source and target of a release from 228 on are not B216).
+   the target unchanged. The source registry and settings travel with the
+   data. Never drop a registry to resolve a checksum difference.
 4. Compare the row counts of every table with the source.
-5. `python3 scripts/setup.py install` brings the services back and verifies them
-   (bootstrap, smoke, roles); bootstrap step 4b brings the database to the latest
-   release (below).
+5. Run `python3 scripts/setup.py install` with the original layout to bring
+   the services back and verify the installation. Step 4b uses the highest
+   manifest in that checkout.
 
-The dump holds real personal data (including logged questions): keep it off Git and
-shared storage, and delete every copy when the transfer is verified.
+Treat dumps as sensitive. Keep them outside Git and shared storage.
+Remove temporary transfer copies after verification and retain the
+verified backup according to the installation's backup policy.
 
 ## Backup, restore and source change
 
@@ -106,67 +107,112 @@ after checking the roles, data, keys, files and the correct images.
 
 [`tools/lab/`](../tools/lab/README.md) contains older lab helpers.
 [`tools/lab/cycle/`](../tools/lab/cycle/README.md) is a driver with strict owner
-gates for a single layout; it must not be presented as a general updater. Before
-using it, verify all the prerequisites from its README. The B03e migration runner
-is approved only for isolated synthetic databases; do not use it on production or a
-school installation. The one exception is bootstrap step 4b on a clean installation:
-while the database holds no school data it registers baseline B216 and applies the
-latest release in `postgres/releases/`. Roles contract: [B06 C2](plans/b06-c2-role-contract.md).
+gates for a single layout. Use the wizard for an existing installation.
+It verifies the checkout, project, mounts and external configuration before
+resuming. Use the same layout arguments as on the original install.
 
-After `git pull` in the source checkout, `python3 scripts/setup.py install`
-continues the same installation, and bootstrap rebuilds only the images whose
-inputs changed: each built image carries a second tag `<repository>:src-<fingerprint>`
-of its Dockerfile and the files it copies, as committed in git; a missing or
-different one means a rebuild of that service, the previous image stays as
-`<image>-prev`. An uncommitted change or a checkout without git rebuilds that image
-every time (or, outside git, never: use `bootstrap.py --build`). Base-image
-updates without a source change still need `--build`. Not covered by this:
-database migrations of an installation with data (below), flows that already exist in Langflow (only missing ones are
-imported) and a Compose change of a service's mounts, which the wizard refuses
+### R228 to R237
+
+Use this path for a registered R228 installation created by the wizard.
+Verify a restorable backup first. Keep the existing configuration, state,
+checkout path and running database. The commands below assume the default
+layout. For a custom layout, pass the original `--config-dir`, `--state-dir`
+and `--project` to both wizard commands.
+
+**Select the source.** In the original checkout, record the installed
+commit with `git rev-parse HEAD`. Check that `git status --short` is empty.
+The following example selects the published R237 code revision even if the
+checkout currently has a detached HEAD.
+
+```bash
+git fetch origin main
+git checkout --detach 6c6ef23d091feb484cc73cda0165da724f84eb6b
+```
+
+**Before updating**, run the read-only checks from the R237 checkout.
+
+```bash
+git rev-parse HEAD
+git status --short
+python3 scripts/setup.py plan
+python3 scripts/migrate.py plan --container edu_ai_postgres --release R237
+```
+
+The wizard checks the installation layout. The migration plan separately
+checks the registry, schema and files. Expect `pending: 9` for R228 with
+migrations 229–237 in order. Resolve any refusal or unexpected starting
+state before continuing. For checksum drift, see [Trial builds](releases/R237.md#trial-builds).
+
+**Apply the update** through the wizard.
+
+```bash
+python3 scripts/setup.py install
+```
+
+Bootstrap rebuilds service images when their tracked build inputs change.
+It uses a source fingerprint to detect changes and keeps the previous
+image under a `-prev` tag. A base image update alone requires an explicit
+rebuild. Bootstrap imports missing Langflow aliases and keeps existing
+flows. Changes to service mounts can prevent the wizard from resuming
 (`RESUME_STACK_OTHER_LAYOUT`).
+
+**Verify the result** after the wizard reports `BACKEND_READY: yes`, a
+passing smoke test and `DB_CONTRACT: MATCH`.
+
+```bash
+python3 scripts/migrate.py status --container edu_ai_postgres --release R237
+```
+
+Require exit code zero, `pending: 0`, `schema fingerprint: matches` and
+`registry definition: v1 ok`. The fingerprint covers the schema only.
+Compare content counts and check the [R237 settings and vocabulary](releases/R237.md#settings-and-existing-vocabulary)
+against the prior configuration. Repeat representative searches and inspect
+the answers, suggestions and sources.
 
 ### Database migrations from 217 on (an installation with data)
 
-`setup.py install` brings an installation that holds school data (`document_metadata`,
-`qa_entries` or `question_answer_log` rows) to the latest release itself, in bootstrap
-step 4b, before the new services start:
+Bootstrap step 4b selects the highest numbered manifest in the checkout.
+Standalone `status` and `plan` need an explicit `--release` when several
+manifests exist. Use the release matching the target checkout.
 
-- **Takeover (once).** Without a migration registry the step runs `migrate.py adopt`: it
-  checks that the schema is exactly baseline B216 (the clean-install schema), creates the
-  registry and records the takeover in one transaction. Configuration and data stay as
-  they are; the configuration fingerprint is recorded, not compared.
-- **Apply.** `migrate.py apply` writes a local dump to `<state>/db_migration_dumps/`, then
-  applies the pending migrations of the highest release manifest, each file and its
-  registry row in one transaction, the schema checked after each. A re-run applies nothing.
+The runner treats a database as containing content when any of
+`document_metadata`, `qa_entries` or `question_answer_log` has rows.
 
-Check first, read-only (it changes nothing):
+| Database state | Action taken by bootstrap |
+|---|---|
+| New database without content or a registry | `init` verifies the clean B216 baseline and registers it. |
+| Content exists but there is no registry | `adopt` verifies the B216 schema and registers the existing installation once. It records the configuration fingerprint and retains local data. |
+| Registry already present | The runner checks migration order, file checksums and the schema against the manifest before applying pending migrations. |
+
+For a database **with content and no registry**, run this read-only eligibility check.
 
 ```bash
 python3 scripts/migrate.py adopt --check --container edu_ai_postgres
-python3 scripts/migrate.py status --container edu_ai_postgres     # once a registry exists
 ```
 
-If the takeover is refused (the schema is not B216: a manual schema change, or a schema
-migration such as 228 applied by hand), step 4b stops the update before the new services
-start; nothing in the database was changed. Every migration from 217 on is idempotent, so
-a data migration applied by hand earlier does not block the takeover and is applied again
-harmlessly. A refused takeover is an owner's decision; the old manual way, one file per
-transaction, is:
+If the check fails, stop and investigate the schema or registry difference.
+A database that already has the schema change from 228 cannot be adopted as
+B216. After a successful check, let `setup.py install` perform the takeover
+and update. Do not run `init`, `adopt` or `apply` by hand on an installation.
+
+Before applying pending migrations, the runner creates a local database
+dump in `<state>/db_migration_dumps/` and checks that the archive can be
+read. Each file and its registry entry commit together. A failure can leave
+earlier files committed. Check `status` with the target release before
+retrying. Changing the Git checkout alone cannot undo committed database
+changes.
+
+Keep dumps private and outside Git. Remove temporary copies after
+verification under the installation's backup policy. Migrations do not
+re-ingest content. R237 does not require re-indexing for the new synonyms.
+
+If an update changes only the nginx configuration, validate it and reload
+nginx separately. The wizard does not reload a running proxy for a
+configuration-only change.
 
 ```bash
-docker exec -i edu_ai_postgres sh -c \
-  'psql -X -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-  < postgres/migrations/217_synonyms_meeting_groups.sql
+docker exec edu_ai_nginx nginx -t && docker exec edu_ai_nginx nginx -s reload
 ```
-
-The dumps in `db_migration_dumps/` hold real personal data: delete them once the update is
-verified. Migrations do not re-ingest content; when a deployment note asks for a re-ingest
-(a normalization change), it is a separate step after the update.
-
-`setup.py install` does not reload nginx when only `nginx/conf/nginx.conf` changed
-(e.g. the QA portal address `/knowledge/`, which replaced `/qa/`; the old address
-now answers `404`). Check and reload it by hand:
-`docker exec edu_ai_nginx nginx -t && docker exec edu_ai_nginx nginx -s reload`.
 
 A change of `Dockerfile.postgres` within one PostgreSQL major version (e.g. 16.3 → 16.15,
 pgvector 0.7.4 → 0.8.7, pg_search 0.25.1 → 0.25.11) rebuilds the postgres image and recreates
@@ -216,5 +262,6 @@ container also gets an empty anonymous volume, which is not the data.
 A release records the exact commit, images, tests and limitations. An old PASS for
 a different commit does not replace a new clean run. See [RELEASING.md](RELEASING.md).
 
-Actual VM evidence and the boundary of the final source: [public-source.md](releases/public-source.md).
+See [R237 verification scope](releases/R237.md#verification-scope) and the
+[historical source record](releases/public-source.md).
 QA exact can work without a provider key; generated answers and embeddings need Bifrost.

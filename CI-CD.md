@@ -1,14 +1,9 @@
 # CI/CD automation proposal
 
-> **Status: future proposal, not a guide.** None of the proposed CI/CD automation
-> is implemented, and this page is not a supported production procedure, an
-> automatic upgrade or a documented restore. `.github/workflows/`,
-> `deploy/services.yml`, `deploy/docker-compose.prod.yml` and `scripts/deploy.sh`
-> do not exist. Only `scripts/migrate.py` (B03e-1) exists, and its scope is
-> **limited to isolated synthetic databases**, not production or school installations
-> ([AGENTS.md](AGENTS.md), [spec.migration-registry](specs/active/spec.migration-registry.md)).
-> The actual installation procedure is [CLEAN_INSTALL.md](docs/CLEAN_INSTALL.md); the status
-> of updates is in [b06-upgrade-strategy.md](docs/plans/b06-upgrade-strategy.md).
+> **Proposal only.** This repository has no automatic deployment pipeline.
+> Database migrations are already part of the installation wizard.
+> Use [Clean installation](docs/CLEAN_INSTALL.md) or
+> [Linux operations](docs/OPERATIONS_LINUX.md#r228-to-r237) for the current procedure.
 
 ## Summary
 
@@ -108,7 +103,7 @@ path must stop the pipeline rather than be silently ignored.
 | `web_chat/**` | pytest, frontend build and rebuild `edu_ai_web_chat` |
 | `requirements-langflow.txt`, root `Dockerfile` | rebuild `edu_ai` |
 | `Dockerfile.postgres` | rebuild the Postgres image; deploy with extra caution |
-| `postgres/migrations/*.sql` (number ≥ 217) | migration runner; isolated synthetic DBs only, see [Database migrations](#database-migrations) |
+| `postgres/migrations/*.sql` (number ≥ 217) | Bootstrap step 4b checks the release manifest and applies pending migrations. See [Database migrations](#database-migrations). |
 | `postgres/init/*.sql`, `postgres/init_clean/**` | history and the generated B216 baseline only; the runner does not run them, a change requires approval and regeneration |
 | `qa_portal/**` | test and rebuild `edu_ai_qa_admin` (the service was missing from the proposal) |
 | `langflow_flows/**` | invariant tests and flow deployment per [Langflow flows](#langflow-flows) |
@@ -142,32 +137,16 @@ override. The production Compose should use only finished images.
 
 ## Database migrations
 
-The `postgres/init/` directory (history up to 216) is not run automatically on an
-existing database. Migration tracking is already introduced by B03e-1: the table
-`edu_ai.schema_migration` (`migration_id`, `kind`, `checksum`, `release`,
-`applied_at`, `applied_by`, `notes`; the original proposal `schema_migrations`
-with `release_sha` does not exist) and `scripts/migrate.py` (`status`, `plan`,
-`init`, `apply`, generators). The runner works only with the B216 baseline
-(`postgres/init_clean`) and the files `postgres/migrations/NNN_*.sql` with number
-≥ 217 and **is approved only for isolated synthetic databases**; production,
-school installations and adoption of an existing installation (`adopt`, D11) are
-not covered, and `adopt` is not implemented. The release manifest
-`postgres/releases/<release>.json`, which `apply` requires, is not published in
-this public tree.
+The existing wizard handles database changes independently of this proposed
+pipeline. It uses the B216 baseline, the registry in `edu_ai.schema_migration`
+and [published manifests](postgres/releases/). Bootstrap can adopt an
+unregistered database with content if its schema matches B216. For an
+existing registry it checks the applied history before running pending
+files in order, each in its own transaction.
 
-The runner already does the following today (according to the code in
-`scripts/eduai_migrate/` and the specification; it is not run on production):
-
-1. holds a PostgreSQL advisory lock, so a second `apply` terminates;
-2. loads migrations in a deterministic order according to the release manifest;
-3. compares the SHA-256 checksum with the manifest and the applied rows;
-4. rejects a changed or unexpected state before running anything;
-5. executes each migration and its registry row in a single transaction;
-6. writes `migration_id`, `kind`, `checksum` and `release`.
-
-What remains future from the proposal: a one-time adoption of an existing
-production database (baseline/adopt) and any use on production. The original idea
-of "marking already applied migrations" is therefore not a supported procedure.
+See [Linux operations](docs/OPERATIONS_LINUX.md#database-migrations-from-217-on-an-installation-with-data)
+for eligibility, backups and failure handling. A future pipeline must retain
+these checks and must never mark migrations as applied to bypass a refusal.
 
 The proposed rule "automatically allow forward-compatible changes" is only a
 proposal, and stricter repository rules apply to the DB: any schema or index
@@ -304,7 +283,7 @@ accepted into the fully automatic branch at all.
 deploy/services.yml                      # DOES NOT EXIST
 deploy/docker-compose.prod.yml           # DOES NOT EXIST
 scripts/deploy.sh                        # DOES NOT EXIST
-scripts/migrate.py                       # exists (B03e-1), isolated synthetic DBs only
+scripts/migrate.py                       # implemented and invoked by bootstrap step 4b
 ```
 
 ### `ci.yml`
@@ -363,7 +342,7 @@ rebuild.
 
 ### Phase 2: Migrations and configuration
 
-- create a migration ledger and baseline;
+- integrate the existing migration registry and baseline checks into the pipeline.
 - move the production VPN Compose configuration into Git;
 - align the nginx configuration with Git;
 - separate persistent data from release files;

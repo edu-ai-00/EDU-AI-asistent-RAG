@@ -1,22 +1,17 @@
 # edu_ai — Onboarding: cloning and bringing up the whole stack
 
-> **Scope:** this page is the **local development** onboarding (clone, bring the stack up, understand each step).
-> To install on a fresh Ubuntu host use [docs/CLEAN_INSTALL.md](docs/CLEAN_INSTALL.md) (`scripts/setup.py`); operating checks and
-> requirements are in [docs/OPERATIONS_LINUX.md](docs/OPERATIONS_LINUX.md). Neither is a supported production upgrade procedure.
-> Tests and the definition of done: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Release and packaging rules: [docs/RELEASING.md](docs/RELEASING.md).
+Use this page for local development. For a fresh host, start with
+[Clean installation](docs/CLEAN_INSTALL.md). For an existing installation,
+check the [R237 release notes](docs/releases/R237.md) and follow
+[Linux operations](docs/OPERATIONS_LINUX.md#r228-to-r237).
 
-> **Status: development walk-through, last revised 2026-07-25, partly behind the code.** Known differences (audit of
-> c8fe0543): `scripts/bootstrap.py` alone does **not** finish on a clean clone, because `docker-compose.yml` requires
-> `EDU_AI_TUNNEL_SUBNET` (set by `host_preflight.py pin-env --allocate-tunnel-subnet`, which the `setup.py` wizard runs)
-> and `.env.example` leaves `CHAT_LEGAL_ENTITY` as `CHANGE_ME…`, so the smoke test reports the chat as not configured.
-> The LLM provider and its key are configured in the **Bifrost** UI, not through `OPENAI_API_KEY` in `.env`
-> ([CLEAN_INSTALL.md](docs/CLEAN_INSTALL.md)). The stack has 9 services (plus optional `cloudflared`); numbers such as
-> "7 containers", "24 tables" and "seven paths" below are older snapshots. Section 6 describes three different flow-import
-> behaviours; read it before re-running the import.
+The current Compose stack has nine services and an optional Cloudflare
+connector. The wizard prepares the configuration, allocates a tunnel subnet
+and enables school selection for new installations. Configure the LLM
+provider separately in Bifrost.
 
-Goal: from a clean clone to a fully functional local environment — 7 Docker containers (at the time of writing; today 9 services:
-nginx, FastAPI, Langflow, Bifrost, Postgres+pgvector, pgAdmin, search, web chat, QA portal) with imported
-Langflow flows and correctly configured keys and IDs.
+See [Development](docs/DEVELOPMENT.md) for tests and
+[Releasing](docs/RELEASING.md) for packaging rules.
 
 Estimated time: 30–45 minutes (most of it = docker build).
 
@@ -57,19 +52,25 @@ smoke still flags leftover broken containers. Preserve all other services and da
 
 # Current entry point
 
-For a fresh isolated Ubuntu host use [CLEAN_INSTALL.md](docs/CLEAN_INSTALL.md):
-prepare the host, re-login for Docker access, then run `scripts/setup.py install`
-from its clean pinned checkout. The wizard supplies the tunnel subnet and school
-picker configuration before bootstrap. No paid provider is needed for its smoke checks.
+After preparing an isolated Ubuntu host and logging in again for Docker
+access, run the wizard from a clean checkout.
 
-This does not claim a validated one-command Windows/macOS development setup.
-The detailed development walkthrough below is historical and needs its stated
-configuration prerequisites. `bootstrap.py` alone is not the current clean-install entry point.
+```bash
+python3 scripts/setup.py plan
+python3 scripts/setup.py install
+```
 
-# The long way, step by step
+For R237, verify the registry with
+`python3 scripts/migrate.py status --container edu_ai_postgres --release R237`.
+A successful install reports zero pending migrations. No paid provider is
+needed for the smoke checks.
 
-Useful when bootstrap fails at some step, or when you want to understand what it did.
-Sections follow the order of the original bootstrap; the current `bootstrap.py` steps differ in numbering and add the Langflow connectivity variables.
+# Historical development walkthrough
+
+The steps below explain individual components and older manual development
+setups. For a new installation use the wizard above. Running `bootstrap.py`
+alone skips configuration and layout preparation. The older service counts
+and step numbers below do not describe the R237 installation sequence.
 
 ## 1) Clone
 
@@ -187,15 +188,11 @@ docker compose ps
 > blocks this, because the failure is sticky: init runs only on an empty volume.
 
 What happens automatically:
-- **Postgres** on first start (empty volume) runs `postgres/init_clean/*.sql`, the
-  consolidated baseline: the `langflow` database, then the schema (24 tables + the
-  `qa_conversation_v` view, `vector` + `pg_trgm` + `unaccent`, Czech locale
-  `cs_CZ.UTF-8`), then the config seed — **four active languages (cs, en, de, es)**,
-  one `search_setting`, and the code lists. No documents and no Q&A data; content
-  arrives through the ingestion API.
-  > Runs **only on an empty volume**. `postgres/init/` holds the numbered migration
-  > history and is no longer executed — on a database that already has data, apply
-  > the relevant `NN_*.sql` by hand.
+- **Postgres** runs the B216 baseline in `postgres/init_clean/` only on an
+  empty volume. Bootstrap step 4b uses the release registry for later
+  migrations, including updates to existing installations. The numbered
+  files in `postgres/init/` are historical. Do not apply them manually.
+  See [R237 installation paths](docs/releases/R237.md).
   > ⚠️ The German and Spanish stopwords, blocklist and self-harm helplines in the
   > seed are **generated**, not reviewed by a native speaker. See the header of
   > `02_seed_config.sql` before relying on them in production.
@@ -368,10 +365,10 @@ they live as plain constants in `docker-compose.yml`.
 | a Langflow flow "reverted to an old version" | a stale browser tab overwrote the newer state — **close old tabs with the flow** |
 | the browser forces HTTPS on `localhost:8443/8444` and nothing loads | a stale HSTS entry from before nginx served plain HTTP — clear it in the browser (Chrome: `chrome://net-internals/#hsts`, *Delete domain security policies* → `localhost`) |
 | `ModuleNotFoundError: markitdown` | stale image → `docker compose build edu_ai && docker compose up -d` |
-| Postgres won't start, or init stopped at `extension "pg_search" is not available` | the `edu_ai_postgres` image predates `Dockerfile.postgres` gaining the ParadeDB `.deb`, and `up` reuses an image it already has → `docker compose build postgres`. **The half-initialised volume must go too** (`docker compose down -v`): init runs only on an empty volume, so a retry otherwise skips the baseline and leaves a partial schema that looks fine. `bootstrap.py` refuses up front on this — `--build` is opt-in, which is exactly how the stale image survives |
+| PostgreSQL reports that `pg_search` is unavailable | Check that the image was built from the intended `Dockerfile.postgres`. Preserve the existing volume and investigate any partial initialisation before retrying. See [Linux operations](docs/OPERATIONS_LINUX.md). |
 | I can't reach the ports from another machine | intentional — the dev ports are bound to `127.0.0.1` (see `docker-compose.override.yml`) |
 | I want a completely clean DB restart | `docker compose down -v` (⚠️ deletes data!) → the schema is recreated on the next start |
 
 ---
 
-*Updated: 2026-07-25 · Questions → Martin (info@edu-ai.eu)*
+For the current installation and update procedure, see the [documentation index](docs/README.md).

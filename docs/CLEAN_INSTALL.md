@@ -1,9 +1,9 @@
 # Clean deployment on a new Ubuntu VM
 
-The procedure is for a new isolated Linux host with no other stack. The source is a
-Git checkout of the exact approved public commit; the installer does not accept a
-ZIP without `.git`. Verification of a specific release must state its SHA. Offline
-tests are not a VM acceptance.
+Use this procedure on a fresh, isolated Ubuntu host with empty application
+storage. For an existing installation, see [R228 to R237](OPERATIONS_LINUX.md#r228-to-r237).
+The installer requires a clean Git checkout. Record the exact commit you
+intend to install and check the [R237 compatibility notes](releases/R237.md).
 
 ## Quick path from a clean VM
 
@@ -20,11 +20,18 @@ blocks one at a time; on an error, resolve its cause first.
    mkdir -p "$HOME/edu-ai"
    git clone --single-branch --branch main https://github.com/edu-ai-00/EDU-AI-asistent-RAG.git "$HOME/edu-ai/src"
    cd "$HOME/edu-ai/src"
+   # Check that this checkout targets R237 before starting the wizard.
    CANDIDATE_SHA=$(git rev-parse HEAD)
    git checkout --detach "$CANDIDATE_SHA"
    git rev-parse HEAD
+   git ls-files 'postgres/releases/R*.json' | sort -V | tail -1
    git status --short
    ```
+
+   For R237 the last path must be `postgres/releases/R237.json`. If
+   `main` has advanced to another release, check out the approved R237
+   revision before continuing. The wizard selects the highest numbered
+   manifest in the checkout.
 
    The source directory must be new and the tree clean. Record the full SHA for
    tests and handover. `umask 022` creates a new parent directory with permissions
@@ -54,11 +61,11 @@ blocks one at a time; on an error, resolve its cause first.
    Confirm the plan with Enter. The wizard prepares the configuration
    `~/edu-ai/config`, the state `~/edu-ai/state`, the project `edu_ai`, the
    bootstrap with smoke and the roles check. Bootstrap step 4b registers the new
-   database as baseline B216 and applies the latest migration release
-   (`postgres/releases/`); its pre-apply dump goes to `~/edu-ai/state/db_migration_dumps`. `NETWORK_POOLS` may be accepted with
-   the word `yes` only as the single unverified finding on an isolated VM. Any
-   other problem stops the installation. Optional read-only overview:
-   `python3 scripts/setup.py plan`.
+   database as baseline B216 and applies migrations 217–237 for R237.
+   The pre-apply dump goes to `~/edu-ai/state/db_migration_dumps`.
+   On an isolated VM, you may answer `yes` if `NETWORK_POOLS` is the only
+   unverified finding. Resolve any other finding before continuing.
+   For a read-only overview, run `python3 scripts/setup.py plan` first.
 4. **Open the chat and verify the result.** Require `BACKEND_READY: yes`, roles
    `MATCH` and a smoke without FAIL. Open the printed address
    `http://<VM address>/chat/` and select a school; sending is disabled until a
@@ -111,11 +118,14 @@ engine and the ownership of containers, mounts, networks and volumes. It rejects
 foreign configuration, a HEAD that changes during the run, a dirty tree or Compose overrides. The keys
 are not generated again on a retry.
 
-For diagnostics after a successful run:
+For R237, verify that the migration status exits successfully with
+`pending: 0` and `schema fingerprint: matches`. The following checks assume
+the default layout.
 
 ```bash
 python3 scripts/smoke.py --source-root "$HOME/edu-ai/src" --config-dir "$HOME/edu-ai/config" --state-dir "$HOME/edu-ai/state" --project edu_ai
 python3 scripts/db_roles.py verify --container edu_ai_postgres
+python3 scripts/migrate.py status --container edu_ai_postgres --release R237
 docker compose --project-directory "$HOME/edu-ai/src" --env-file "$HOME/edu-ai/config/.env" -f "$HOME/edu-ai/src/docker-compose.yml" -p edu_ai ps
 git rev-parse HEAD
 ```
@@ -193,4 +203,5 @@ has not been run against a real tunnel token in the documented VM runs.
 Operations and backups: [OPERATIONS_LINUX.md](OPERATIONS_LINUX.md). Development and
 tests: [DEVELOPMENT.md](DEVELOPMENT.md). Packaging: [RELEASING.md](RELEASING.md).
 
-Repeated wizard installation was actually verified on upstream 06de66d. Later public commits have separate offline evidence, not automatically a new live VM PASS.
+See [R237 verification scope](releases/R237.md#verification-scope) for the
+tested installation paths. Record results for the exact revision you deploy.

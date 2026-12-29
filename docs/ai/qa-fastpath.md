@@ -8,6 +8,11 @@ sources:
   - search/app/nodes/qa_vector.py
   - search/app/nodes/qa_common.py
   - search/app/nodes/qa_ngram.py
+  - postgres/migrations/231_qa_offer_exclude_conversation.sql
+  - postgres/migrations/235_synonyms_practice.sql
+  - postgres/migrations/237_synonyms_preparation_typos.sql
+  - tests/test_offer_exclude_categories.py
+  - tests/test_r237_migrations.py
   - search/app/nodes/query_repair.py
   - search/eduai_normalize/eduai_normalize/negation.py
   - search/app/nodes/route.py
@@ -101,13 +106,12 @@ BM25-style ranking with synonym expansion, then an A/B/C decision:
   with `ts_rank_cd`, aggregate variants → entries.
   A group helps only when its words are rare in the corpus: a word present in most
   entries of a pack (e.g. "test" or "JPZ" in the admission-exam pack) turns every
-  one of them into a near match, so such words stay out of groups (migrations 235
-  and 237 check this for their groups). A group applies to every pack: words
-  joined for one chat are joined in the others too, so measure the side effect on
-  the other packs. A misspelling the lemmatizer cannot reduce can be a member of
-  its word's group; a word typed without diacritics that reduces to a token of its
-  own can be made a coverage stop-word when its standard form already is one
-  (237).
+  one of them into a near match. Migrations 235 and 237 check the supplied
+  seed terms for rejected tokens. Locally curated terms are preserved.
+  A synonym group applies across packs. Check how a change for one chat
+  affects other packs. A spelling variant can join its word's group if the
+  lemmatiser cannot reduce it. Migration 237 also treats the distinct lemma
+  of the unaccented form of “mám” as a coverage stop-word.
 - **coverage** = IDF-weighted share of the query's CONTENT concepts present in the top entry; a plain share is used only when no usable weights exist. **margin** =
   `(rank1 − rank2) / rank1`.
 - Decision:
@@ -160,9 +164,9 @@ chip beside those answers too. That is not measured (no key in the lab).
 
 ### Small talk and questions about the assistant (`evaluated`)
 
-Short conversational messages are handled in four places. A school needs no QA
-entry for what is about the assistant itself, and the small talk it does curate
-never crowds out real questions.
+The global meta list handles questions about the assistant before curated
+QA lookup. For other small talk, the pack author can control which entries
+appear as suggestions.
 
 | Message | Handled by | Migration |
 |---|---|---|
@@ -180,16 +184,16 @@ category is offered like any other, and the capabilities answer lists the
 SHORTEST curated questions as topics, so uncategorised small talk ("Ahoj",
 "Pardon") would become its first topics.
 
-**Rollout order.** First the search image with the parameters and migrations
-229–237 (`setup.py install` applies release R237; 233 makes the capabilities
-answer introduce the assistant as EDU-AI's instead of the school's, 234 takes
-the admission exam out of the refusal of rude words, which every chat shows, 235
-adds the synonym groups for asking where to practise, 236 adds questions about
-the app to the meta list and two insults to the profanity list, 237 adds the
-groups for exam preparation and grammar school, misspellings of the
-admission-exam word and a coverage stop-word for "mam"), then
-the packs with the category. An entry of a category that is excluded but whose code the portal does
-not know yet is rejected at import.
+**Rollout order.** Install [R237](../releases/R237.md) before importing a
+pack that uses `CONVERSATION`. The portal rejects unknown category codes.
+Migration 231 supplies the exclusion list for existing `route`, `qa_exact`,
+`qa_lexical` and `qa_vector` steps in active settings. It preserves any
+explicit lists. An empty list disables exclusion for that step.
+
+**Synonym updates.** Migrations 235 and 237 look for an existing row with
+the same group, language, kind and term before inserting. A disabled match
+stays disabled. Other entries in the group keep their IDs and wording.
+The normalisation algorithm is unchanged.
 
 Measured with the regression set of the lab tools (branch `lab/search-quality`,
 13–15 Nov 2026), on a school's two packs with 20 conversational entries:

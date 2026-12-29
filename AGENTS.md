@@ -54,7 +54,8 @@ docker cp edu_ai_search:/tmp/neg/eduai_normalize/_negated_lemmas.py search/eduai
 
 # migration registry and runner (spec.migration-registry); installations are updated by
 # bootstrap step 4b (setup.py install): init or adopt, then apply of the latest release
-python3 scripts/migrate.py status --container <name> --user edu_ai_admin --db edu_ai        # read-only; plan likewise
+python3 scripts/migrate.py status --container edu_ai_postgres --release R237  # read-only, use the target manifest
+python3 scripts/migrate.py plan --container edu_ai_postgres --release R237
 python3 scripts/migrate.py adopt --check --container <name>   # read-only: can an installation with data be taken over?
 python3 tests/test_migrate_lint.py && python3 tests/test_migrate_fingerprint.py
 python3 tests/migrate_test_env.py up b03e_pg_a              # own container, then:

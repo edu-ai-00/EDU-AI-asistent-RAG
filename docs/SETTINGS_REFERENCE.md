@@ -8,6 +8,9 @@ sources:
   - search/app/nodes/answer.py
   - search/app/nodes/document_lexical.py
   - search/app/nodes/qa_common.py
+  - search/app/nodes/route.py
+  - postgres/migrations/231_qa_offer_exclude_conversation.sql
+  - postgres/migrations/232_guard_blocklist_before_meta.sql
   - search/app/scope.py
   - search/app/rerank.py
   - postgres/init_clean/02_seed_config.sql
@@ -21,10 +24,9 @@ decides which retrieval steps run, in what order, when each may stop the
 cascade, how aggressively text is chunked at ingest, and how the answer is
 assembled. This page documents that document field by field.
 
-> Values shown are those of the **reference configuration** shipped in
-> `postgres/init_clean/02_seed_config.sql` (label `v3`). They are a working
-> baseline measured on a real corpus, not hard defaults — every one of them can
-> be changed per organisation without touching code.
+> The `v3` seed in `postgres/init_clean/02_seed_config.sql` is the starting
+> point. Migrations change the active rows. Check each organisation's
+> effective configuration when comparing it with the reference values.
 
 ---
 
@@ -77,12 +79,18 @@ Configuration is data, so it changes through a **numbered migration**, never thr
 1. **Settings are per organisation.** A new flag must be written to *every*
    active row, not only the platform-wide one. A migration that updates one row
    silently leaves the other organisations on the old behaviour.
-   (Numbers up to 216 are history in `postgres/init/` and never run on a new installation; new ones go to
-   `postgres/migrations/` from 217 on, see its README. `scripts/migrate.py` is approved only for isolated synthetic
-   databases, never for production or a school installation.)
+   Add new files under [postgres/migrations](../postgres/migrations/README.md).
+   Bootstrap step 4b applies the manifest through the [installation wizard](OPERATIONS_LINUX.md#r228-to-r237).
 2. **`jsonb_set` does not create intermediate objects.** Adding
    `params.rerank_prefilter.backend` to a step that has no `rerank_prefilter`
    object writes nothing and reports success.
+
+In R237, migrations 231 and 232 initialise missing or null `params` objects
+on the affected steps. The new defaults fill missing keys. Existing values
+win, including an empty category list or a disabled guard-order flag. The
+checks require a JSON array for `offer_exclude_categories` and a JSON boolean
+for `blocklist_before_meta`. They fail on invalid types. Inactive settings
+are untouched, so review these values before activating an older profile.
 
 ---
 
@@ -195,8 +203,8 @@ which QA packs are in scope for the asker's grade.
 | `guard_block_min_severity.<category>` | `1` | Severity at which that category blocks. `1` = block on any hit. |
 | `guard_outcome.self_harm` | `self_harm` | Outcome name, which selects the response — not a plain refusal. |
 | `guard_message_key.self_harm` | `guard_self_harm` | Key into `edu_ai.system_message`, whose rows carry the wording per language (crisis line, "talk to an adult you trust"). |
-| `blocklist_before_meta` | off (migration 232 sets `true`) | Run the blocklist before the meta and identity answers. Without it a short sentence with an ability verb and no school topic ("umíš mi pomoct? chci se zabít", "jsi kokot") gets the capabilities message, not the crisis line or the refusal. Measured on 7,582 distinct queries (regression sets, the production log, a children's chat sample): only such sentences change. |
-| `offer_exclude_categories` | off (migration 231 sets `["CONVERSATION"]`) | Curated questions of these QA categories are not listed as topics of the capabilities answer ("Co umíš?"), which takes the shortest questions first (§3.3). |
+| `blocklist_before_meta` | `true` when supplied by migration 232 | Check blocking matches before capability and identity replies. When absent or `false`, capability and identity replies take precedence. See [routing](ai/routing.md). |
+| `offer_exclude_categories` | `["CONVERSATION"]` when supplied by migration 231 | Exclude these categories from the capabilities topic list. See §3.3 for related suggestions. |
 
 The response to a risky question is **data, not code**: severity, outcome and
 message key live here, and the wording lives in `system_message` rows — one per
@@ -210,7 +218,7 @@ A normalized exact question match answers immediately.
 |---|---|---|
 | `related_suggestions` | `true` | Offer related curated questions beside the exact answer. They are ranked by `qa_lexical` with **its** configured thresholds (§3.3), so they are the same questions it would have offered next to its own answer; off, and an exact hit offers nothing (the behaviour before 2026-09-03). Costs the fast path the lexical stage's queries. |
 | `suggest_top_n` | `3` | How many of them are shown. Falls back to the `qa_lexical` value. |
-| `offer_exclude_categories` | off (migration 231 sets `["CONVERSATION"]`) | As in §3.3: an entry of these categories is never a related chip beside the exact answer. |
+| `offer_exclude_categories` | `["CONVERSATION"]` when supplied by migration 231 | Exclude these categories from related suggestions beside an exact answer. |
 
 ### 3.3 `qa_lexical` — curated pairs, lexical match
 
@@ -220,12 +228,12 @@ Reference values below are not a substitute for the resolved organisation profil
 
 | Parameter | Reference | Meaning |
 |---|---|---|
-| `form` | `norm, lemma` | Token forms matched against, in that order. The curated-QA steps (`qa_exact`, `qa_lexical`) match on the lemma only since migration 219: a shared stem matched by accident ("pořadí" → "dohled") and was measured to cost more wrong answers than the right ones it found. The stored stem columns stay; the document steps keep `lemma, stem`. |
+| `form` | `norm, lemma` | Migration 219 removes stem matching from `qa_exact` and `qa_lexical`. The reference profile uses normalised and lemma tokens. Document retrieval still uses `lemma, stem`. |
 | `query_repair` | `["typo"]` | Repair the query before the match: a word the lemmatizer leaves as it is and the dictionary does not know (the dictionary of the query's language; for an undecided query those of the school's languages, a word any of them knows is left alone) becomes the ONE word of the curated questions the asker may get (the packs in scope, read through `scope.py` with validity and the chosen areas, so an expired, private or out-of-area entry is never a repair target) within edit distance 1 (2 from 8 letters); a tie or nothing near leaves it alone. Off when absent. Switched on by migration 220 (set B: +35 confident right answers on top of lemma only + 218, no new wrong). |
 | `offer_ngram` | off (migration 222 sets `{"min_sim": 0.30, "max_df_share": 0.10}`) | `true` or `{"min_sim": 0.30, "max_df_share": 0.10, "min_len": 3}`. When there is no confident answer, the LAST chip of the offer (the "did you mean" list or the dead-end fallback) goes to the curated question closest in character 3-5-grams (TF-IDF over the packs in scope, each wording of an entry scored separately), if it reaches `min_sim`; words shorter than `min_len`, numbers, stop-words, question words and words held by more than `max_df_share` of the entries do not count. Confident answers and the chips beside an answer are never changed. Catches derived and colloquial forms the lemma misses ("třídnické" → "třídní"). See `search/app/nodes/qa_ngram.py`; measured with the lab tools (branch `lab/search-quality`). An exact tie of similarity is settled by the question text, then the entry id, so a re-upload of the packs cannot change the chip. |
 | `negation_conflict` | off (migration 224 sets `true`) | No confident answer when the query and the best entry hold the same word with opposite polarity ("Co když pozvánka nepřijde?" against "…přijde?"); the entry may still be offered. A word is a negation only when the lemmatizer made it one (`eduai_normalize.is_negation`, 3.4.0, a set generated over its dictionary), compared on the entry's LEMMA tokens: "někdy" or "nemoc" no longer read as "ne-kdy" and "ne-moc". Languages without a negation prefix (en, de, es) are never checked. The same parameter on `qa_vector` (§3.6). |
 | `rank_ties` | off (migration 225 sets `true`) | `true` pulls every candidate variant tied with the last one at the `fetch_k` cut (`FETCH FIRST n ROWS WITH TIES`) and settles an exact tie of tier, rank and coverage by the question text, then the id. Without it such ties are broken by the physical row order, so the result of a few questions can change after a re-upload of the packs. Measured: identical runs agree completely; quality unchanged (confident right and wrong answers equal, the other differences are the same size as between two runs without it), measured with the lab tools (branch `lab/search-quality`). The same rule orders the typo fallback (pg_trgm distance, then the question text, then the id), whose chips the database otherwise picks on a tie. |
-| `offer_exclude_categories` | off (migration 231 sets `["CONVERSATION"]`) | QA categories (`code_list` `qa_category` codes, the `category_code` column of a pack CSV) whose entries may be the confident answer but are never offered as a chip: not in the "did you mean" list, the dead-end fallback, the related chips of an answer, the n-gram chip or the other-ročník offer. An offer left empty by it becomes no offer (decision C). Meant for small talk ("Ahoj", "Děkuji"): such short entries were offered beside real questions, about one in twelve on the measured packs. The same parameter on `route` (§3.1), `qa_exact` (§3.2) and `qa_vector` (§3.6). |
+| `offer_exclude_categories` | `["CONVERSATION"]` when supplied by migration 231 | Exclude matching category codes from suggestions, fallback, related, n-gram and other-grade offers. Entries can still answer directly. An empty list or an absent parameter disables filtering for this step. See [QA fast-path](ai/qa-fastpath.md). |
 | `fetch_k` | `50` (code default; migration 221 sets `200`) | Candidate QA **variants** (the canonical question and every alternative) pulled by `ts_rank_cd` before they are aggregated to entries. Coverage is computed against the union of the lemmas of the variants pulled, so a value that is low for the number of variants per entry leaves the union of the right entry incomplete and under-estimates its coverage. Raise it when entries get more alternatives. |
 | `synonyms` | `true` | Expand the query through `edu_ai.qa_synonym` groups (abbreviations, local names). |
 | `suggest_top_n` | `3` | How many near misses are offered as "did you mean". |
@@ -284,7 +292,7 @@ the first passage in 2 cases while adding 134 chunks to the pool.
 |---|---|---|
 | `cosine_min` | `0.65` | Similarity floor. Below it the pair is not an answer to this question. |
 | `negation_conflict` | off (migration 224 sets `true`) | As in §3.3: an embedding hardly tells "přijde" from "nepřijde", so a polarity conflict withholds the curated answer and the cascade continues; a check that fails withholds it too (fail closed). |
-| `offer_exclude_categories` | off (migration 231 sets `["CONVERSATION"]`) | As in §3.3: an entry of these categories is never a chip beside the answer. |
+| `offer_exclude_categories` | `["CONVERSATION"]` when supplied by migration 231 | Exclude these categories from suggestions beside a vector answer. |
 
 ### 3.7 `rag_vector` — document chunks, semantic match
 

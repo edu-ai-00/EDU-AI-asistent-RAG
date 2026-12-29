@@ -13,6 +13,7 @@ visibility and active-document filters are enforced by the backend.
 | Task | Guide |
 |---|---|
 | Install on a fresh Ubuntu host | [Clean installation](docs/CLEAN_INSTALL.md) |
+| Update from R228 | [R237 changes and compatibility](docs/releases/R237.md) · [Update and verify](docs/OPERATIONS_LINUX.md#r228-to-r237) |
 | Operate an installation | [Linux operations](docs/OPERATIONS_LINUX.md) |
 | Develop and test | [Development](docs/DEVELOPMENT.md) · [Local onboarding](ONBOARDING.md) |
 | Understand components, networks and execution | [Deployment diagrams](docs/architecture/deployment.md) · [Search architecture](docs/architecture/system.md) |
@@ -56,8 +57,8 @@ examples; prepare a corpus-specific set before measuring retrieval quality.
 
 The SQLite QA export currently lacks some rules needed for equivalent mobile
 offline answers. Its existence is not a parity guarantee; see the QA audit above.
-The source repository is not an approval for production migration or a supported
-school upgrade. Lab backup tools retain their own layout and ownership guards.
+The wizard applies database migrations during installation and update.
+A release still requires a separate deployment decision and a verified backup.
 
 ## Repository map
 
@@ -69,6 +70,7 @@ school upgrade. Lab backup tools retain their own layout and ownership guards.
 | `qa_portal/` | Knowledge base administration: QA packs and documents |
 | `langflow_flows/` | Versioned ingestion and export flows |
 | `postgres/init_clean/` | Generated clean-install baseline |
+| `postgres/migrations/`, `postgres/releases/` | Ordered SQL changes and versioned manifests |
 | `postgres/role_contract/` | Database role contract |
 | `contracts/`, `specs/` | Public interfaces and specifications |
 | `scripts/`, `tools/` | Installation, diagnostics and laboratory utilities |
@@ -99,5 +101,5 @@ Langflow's MIT notice as well (see NOTICE).
 
 *Repo: `github.com/edu-ai-00/EDU-AI-asistent-RAG` · Contact: info@edu-ai.eu*
 
-The [source verification record](docs/releases/public-source.md) separates real
-VM installation/resume evidence from the final combined source's offline checks.
+See the [R237 verification scope](docs/releases/R237.md#verification-scope)
+and the [original publication record](docs/releases/public-source.md).
