@@ -27,51 +27,53 @@
 -- Reduced forms computed with eduai_normalize 3.4.1 build_forms and the active
 -- normalization config, the same code as the QA ingest and the query side.
 --
--- Idempotent: each group is replaced. No transaction control (runner, from 217).
-
-DELETE FROM edu_ai.qa_synonym
- WHERE group_id IN ('syn_priklad', 'syn_procvicovani');
-
-INSERT INTO edu_ai.qa_synonym
-       (group_id, kind, term, term_norm, term_lemma, term_stem, is_key, lang, source, is_active)
-VALUES
- -- the thing to practise on; "cvičení" can also mean a PE exercise (at the
- -- time of writing the curated PE questions said "tělocvik", not "cvičení")
- ('syn_priklad','entity','příklad',  'priklad',  'priklad', 'priklad', true, 'cs','init',true),
- ('syn_priklad','entity','příklady', 'priklady', 'priklad', 'priklad', false,'cs','init',true),
- ('syn_priklad','entity','úloha',    'uloha',    'uloha',   'uloh',    false,'cs','init',true),
- ('syn_priklad','entity','úlohy',    'ulohy',    'uloha',   'uloh',    false,'cs','init',true),
- ('syn_priklad','entity','cvičení',  'cviceni',  'cviceni', 'cvicen',  false,'cs','init',true),
-
- -- practising itself: "procvičování" in a question, "cvičný" in the curated
- -- "cvičné testy"
- ('syn_procvicovani','entity','procvičování','procvicovani','procvicovani','procvicovan', true, 'cs','init',true),
- ('syn_procvicovani','entity','procvičit',   'procvicit',   'procvicit',   'procvicit',   false,'cs','init',true),
- ('syn_procvicovani','entity','procvičovat', 'procvicovat', 'procvicit',   'procvic',     false,'cs','init',true),
- ('syn_procvicovani','entity','cvičný',      'cvicny',      'cvicny',      'cvicn',       false,'cs','init',true),
- ('syn_procvicovani','entity','cvičné',      'cvicne',      'cvicny',      'cvicn',       false,'cs','init',true),
- ('syn_procvicovani','entity','trénovat',    'trenovat',    'trenovat',    'tren',        false,'cs','init',true),
- ('syn_procvicovani','entity','trénink',     'trenink',     'trenink',     'trenink',     false,'cs','init',true);
-
--- self-check: both groups present with their term counts, and neither carries
--- the token test or jpz (see "Rejected" above)
+-- Add missing terms only. Keep local spellings, disabled entries and their IDs.
+-- Check the seed itself: extra vocabulary in a school is outside this migration.
 DO $$
 DECLARE
-  want CONSTANT jsonb := '{"syn_priklad":5,"syn_procvicovani":7}';
-  g text;
-  n int;
+  seed record;
+  n int := 0;
 BEGIN
-  FOR g IN SELECT jsonb_object_keys(want) LOOP
-    SELECT count(*) INTO n FROM edu_ai.qa_synonym
-     WHERE group_id = g AND is_active AND lang = 'cs' AND kind = 'entity';
-    IF n <> (want ->> g)::int THEN
-      RAISE EXCEPTION '235: group % has % terms, expected %', g, n, want ->> g;
+  FOR seed IN
+    SELECT * FROM (VALUES
+      -- the thing to practise on; "cvičení" can also mean a PE exercise (at the
+      -- time of writing the curated PE questions said "tělocvik", not "cvičení")
+      ('syn_priklad','entity','příklad',  'priklad',  'priklad', 'priklad', true, 'cs','init',true),
+      ('syn_priklad','entity','příklady', 'priklady', 'priklad', 'priklad', false,'cs','init',true),
+      ('syn_priklad','entity','úloha',    'uloha',    'uloha',   'uloh',    false,'cs','init',true),
+      ('syn_priklad','entity','úlohy',    'ulohy',    'uloha',   'uloh',    false,'cs','init',true),
+      ('syn_priklad','entity','cvičení',  'cviceni',  'cviceni', 'cvicen',  false,'cs','init',true),
+
+      -- practising itself: "procvičování" in a question, "cvičný" in the curated
+      -- "cvičné testy"
+      ('syn_procvicovani','entity','procvičování','procvicovani','procvicovani','procvicovan', true, 'cs','init',true),
+      ('syn_procvicovani','entity','procvičit',   'procvicit',   'procvicit',   'procvicit',   false,'cs','init',true),
+      ('syn_procvicovani','entity','procvičovat', 'procvicovat', 'procvicit',   'procvic',     false,'cs','init',true),
+      ('syn_procvicovani','entity','cvičný',      'cvicny',      'cvicny',      'cvicn',       false,'cs','init',true),
+      ('syn_procvicovani','entity','cvičné',      'cvicne',      'cvicny',      'cvicn',       false,'cs','init',true),
+      ('syn_procvicovani','entity','trénovat',    'trenovat',    'trenovat',    'tren',        false,'cs','init',true),
+      ('syn_procvicovani','entity','trénink',     'trenink',     'trenink',     'trenink',     false,'cs','init',true)
+    ) AS v(group_id, kind, term, term_norm, term_lemma, term_stem, is_key, lang, source, is_active)
+  LOOP
+    n := n + 1;
+    IF 'test' IN (seed.term_norm, seed.term_lemma, seed.term_stem)
+       OR 'jpz' IN (seed.term_norm, seed.term_lemma, seed.term_stem) THEN
+      RAISE EXCEPTION '235: a practice group carries test or jpz';
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM edu_ai.qa_synonym q
+                    WHERE q.group_id = seed.group_id AND q.lang = seed.lang
+                      AND q.kind = seed.kind AND q.term = seed.term) THEN
+      INSERT INTO edu_ai.qa_synonym
+             (group_id, kind, term, term_norm, term_lemma, term_stem, is_key, lang, source, is_active)
+      VALUES (seed.group_id, seed.kind, seed.term, seed.term_norm, seed.term_lemma,
+              seed.term_stem, seed.is_key, seed.lang, seed.source, seed.is_active);
+      IF NOT FOUND THEN
+        RAISE EXCEPTION '235: failed to insert % in %', seed.term, seed.group_id;
+      END IF;
     END IF;
   END LOOP;
-  IF EXISTS (SELECT 1 FROM edu_ai.qa_synonym
-              WHERE group_id IN ('syn_priklad', 'syn_procvicovani')
-                AND ('test' IN (term_norm, term_lemma, term_stem)
-                     OR 'jpz' IN (term_norm, term_lemma, term_stem))) THEN
-    RAISE EXCEPTION '235: a practice group carries test or jpz (too common to discriminate)';
+  IF n <> 12 THEN
+    RAISE EXCEPTION '235: incomplete synonym seed (% terms)', n;
   END IF;
 END $$;

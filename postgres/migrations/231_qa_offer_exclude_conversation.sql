@@ -32,24 +32,26 @@ SELECT 'qa_category', NULL, 'CONVERSATION',
  WHERE NOT EXISTS (SELECT 1 FROM edu_ai.code_list
                     WHERE list_code = 'qa_category' AND code = 'CONVERSATION');
 
+-- The executor treats absent and null params as {}. Set the whole object because
+-- jsonb_set cannot create an intermediate path. Existing choices take precedence.
+WITH updated AS (
+  SELECT s.setting_id,
+         jsonb_agg(
+           CASE WHEN st->>'step' IN ('qa_lexical', 'qa_exact', 'qa_vector', 'route')
+                     AND coalesce(jsonb_typeof(st->'params'), 'null') IN ('object', 'null')
+                THEN jsonb_set(st, '{params}',
+                       '{"offer_exclude_categories":["CONVERSATION"]}'::jsonb
+                       || coalesce(nullif(st->'params', 'null'::jsonb), '{}'::jsonb))
+                ELSE st END ORDER BY ord) AS pipeline
+    FROM edu_ai.settings s
+    CROSS JOIN LATERAL jsonb_array_elements(s.config->'pipeline') WITH ORDINALITY AS t(st, ord)
+   WHERE s.is_active AND jsonb_typeof(s.config->'pipeline') = 'array'
+   GROUP BY s.setting_id
+)
 UPDATE edu_ai.settings s
-   SET config = jsonb_set(
-         s.config, '{pipeline}',
-         (SELECT jsonb_agg(
-                   CASE WHEN st->>'step' IN ('qa_lexical', 'qa_exact', 'qa_vector', 'route')
-                             AND jsonb_typeof(st->'params') = 'object'
-                             AND NOT (st->'params' ? 'offer_exclude_categories')
-                        THEN jsonb_set(st, '{params,offer_exclude_categories}',
-                                       '["CONVERSATION"]'::jsonb, true)
-                        ELSE st END
-                   ORDER BY ord)
-            FROM jsonb_array_elements(s.config->'pipeline') WITH ORDINALITY AS t(st, ord)))
- WHERE s.is_active
-   AND jsonb_typeof(s.config->'pipeline') = 'array'
-   AND EXISTS (SELECT 1 FROM jsonb_array_elements(s.config->'pipeline') st
-                WHERE st->>'step' IN ('qa_lexical', 'qa_exact', 'qa_vector', 'route')
-                  AND jsonb_typeof(st->'params') = 'object'
-                  AND NOT (st->'params' ? 'offer_exclude_categories'));
+   SET config = jsonb_set(s.config, '{pipeline}', u.pipeline)
+  FROM updated u
+ WHERE s.setting_id = u.setting_id AND s.config->'pipeline' IS DISTINCT FROM u.pipeline;
 
 -- self-check: the category exists (an operator may switch it off); every active step of
 -- the four has the key
@@ -62,8 +64,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM edu_ai.settings s, jsonb_array_elements(s.config->'pipeline') st
               WHERE s.is_active
                 AND st->>'step' IN ('qa_lexical', 'qa_exact', 'qa_vector', 'route')
-                AND jsonb_typeof(st->'params') = 'object'
-                AND NOT (st->'params' ? 'offer_exclude_categories')) THEN
-    RAISE EXCEPTION '231: an active step has no offer_exclude_categories';
+                AND jsonb_typeof(st->'params'->'offer_exclude_categories') IS DISTINCT FROM 'array') THEN
+    RAISE EXCEPTION '231: an active step has missing or invalid offer_exclude_categories';
   END IF;
 END $$;

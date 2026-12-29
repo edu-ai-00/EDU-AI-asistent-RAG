@@ -18,31 +18,33 @@
 --
 -- Idempotent. No transaction control (runner, from 217).
 
+-- The executor treats absent and null params as {}. Set the whole object because
+-- jsonb_set cannot create an intermediate path. Existing choices take precedence.
+WITH updated AS (
+  SELECT s.setting_id,
+         jsonb_agg(
+           CASE WHEN st->>'step' = 'route'
+                     AND coalesce(jsonb_typeof(st->'params'), 'null') IN ('object', 'null')
+                THEN jsonb_set(st, '{params}',
+                       '{"blocklist_before_meta":true}'::jsonb
+                       || coalesce(nullif(st->'params', 'null'::jsonb), '{}'::jsonb))
+                ELSE st END ORDER BY ord) AS pipeline
+    FROM edu_ai.settings s
+    CROSS JOIN LATERAL jsonb_array_elements(s.config->'pipeline') WITH ORDINALITY AS t(st, ord)
+   WHERE s.is_active AND jsonb_typeof(s.config->'pipeline') = 'array'
+   GROUP BY s.setting_id
+)
 UPDATE edu_ai.settings s
-   SET config = jsonb_set(
-         s.config, '{pipeline}',
-         (SELECT jsonb_agg(
-                   CASE WHEN st->>'step' = 'route'
-                             AND jsonb_typeof(st->'params') = 'object'
-                             AND NOT (st->'params' ? 'blocklist_before_meta')
-                        THEN jsonb_set(st, '{params,blocklist_before_meta}', 'true'::jsonb, true)
-                        ELSE st END
-                   ORDER BY ord)
-            FROM jsonb_array_elements(s.config->'pipeline') WITH ORDINALITY AS t(st, ord)))
- WHERE s.is_active
-   AND jsonb_typeof(s.config->'pipeline') = 'array'
-   AND EXISTS (SELECT 1 FROM jsonb_array_elements(s.config->'pipeline') st
-                WHERE st->>'step' = 'route'
-                  AND jsonb_typeof(st->'params') = 'object'
-                  AND NOT (st->'params' ? 'blocklist_before_meta'));
+   SET config = jsonb_set(s.config, '{pipeline}', u.pipeline)
+  FROM updated u
+ WHERE s.setting_id = u.setting_id AND s.config->'pipeline' IS DISTINCT FROM u.pipeline;
 
 -- self-check: every active route step carries blocklist_before_meta
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM edu_ai.settings s, jsonb_array_elements(s.config->'pipeline') st
               WHERE s.is_active AND st->>'step' = 'route'
-                AND jsonb_typeof(st->'params') = 'object'
-                AND NOT (st->'params' ? 'blocklist_before_meta')) THEN
-    RAISE EXCEPTION '232: an active route step has no blocklist_before_meta';
+                AND jsonb_typeof(st->'params'->'blocklist_before_meta') IS DISTINCT FROM 'boolean') THEN
+    RAISE EXCEPTION '232: an active route step has missing or invalid blocklist_before_meta';
   END IF;
 END $$;

@@ -39,31 +39,54 @@
 -- Reduced forms computed with eduai_normalize 3.4.1 build_forms and the active
 -- normalization config, the same code as the QA ingest and the query side.
 --
--- Idempotent: each new group is replaced, the added spellings and the stop-word
--- are deleted and inserted again. No transaction control (runner, from 217).
+-- Add missing terms only. Keep local spellings, disabled entries and their IDs.
+-- Check the seed itself: extra vocabulary in a school is outside this migration.
+DO $$
+DECLARE
+  seed record;
+  n int := 0;
+BEGIN
+  FOR seed IN
+    SELECT * FROM (VALUES
+      -- misspellings of the admission-exam word (the group itself is in the baseline seed)
+      ('syn_prijimacky','entity','prijmacky',  'prijmacky',  'prijmacky',  'prijmack', false,'cs','init',true),
+      ('syn_prijimacky','entity','přímačky',   'primacky',   'primacky',   'primack',  false,'cs','init',true),
+      ('syn_prijimacky','entity','přímačkách', 'primackach', 'primackach', 'primack',  false,'cs','init',true),
+      ('syn_prijimacky','entity','primacky',   'primacky',   'primacky',   'primack',  false,'cs','init',true),
 
-DELETE FROM edu_ai.qa_synonym
- WHERE group_id IN ('syn_gymnazium', 'syn_priprava')
-    OR (group_id = 'syn_prijimacky' AND term IN ('prijmacky', 'přímačky', 'přímačkách', 'primacky'));
+      -- grammar school and its colloquial short form
+      ('syn_gymnazium','entity','gymnázium','gymnazium','gymnazium','gymnazium',true, 'cs','init',true),
+      ('syn_gymnazium','entity','gympl',    'gympl',    'gympl',    'gympl',    false,'cs','init',true),
 
-INSERT INTO edu_ai.qa_synonym
-       (group_id, kind, term, term_norm, term_lemma, term_stem, is_key, lang, source, is_active)
-VALUES
- -- misspellings of the admission-exam word (the group itself is in the baseline seed)
- ('syn_prijimacky','entity','prijmacky',  'prijmacky',  'prijmacky',  'prijmack', false,'cs','init',true),
- ('syn_prijimacky','entity','přímačky',   'primacky',   'primacky',   'primack',  false,'cs','init',true),
- ('syn_prijimacky','entity','přímačkách', 'primackach', 'primackach', 'primack',  false,'cs','init',true),
- ('syn_prijimacky','entity','primacky',   'primacky',   'primacky',   'primack',  false,'cs','init',true),
+      -- preparing for the exam; "učit" as in "how should I study"
+      ('syn_priprava','entity','příprava',   'priprava',   'priprava',   'priprav',  true, 'cs','init',true),
+      ('syn_priprava','entity','připravit',  'pripravit',  'pripravit',  'pripravit',false,'cs','init',true),
+      ('syn_priprava','entity','připravovat','pripravovat','pripravovat','priprav',  false,'cs','init',true),
+      ('syn_priprava','entity','učit',       'ucit',       'ucit',       'ucit',     false,'cs','init',true)
+    ) AS v(group_id, kind, term, term_norm, term_lemma, term_stem, is_key, lang, source, is_active)
+  LOOP
+    n := n + 1;
+    IF seed.term_lemma IN ('test', 'jpz', 'vysvetlit', 'naucit', 'kviz', 'prijimackach')
+       OR seed.term_norm IN ('test', 'jpz', 'vysvetlit', 'naucit', 'kviz') THEN
+      RAISE EXCEPTION '237: a synonym carries a rejected or too common token';
+    END IF;
 
- -- grammar school and its colloquial short form
- ('syn_gymnazium','entity','gymnázium','gymnazium','gymnazium','gymnazium',true, 'cs','init',true),
- ('syn_gymnazium','entity','gympl',    'gympl',    'gympl',    'gympl',    false,'cs','init',true),
-
- -- preparing for the exam; "učit" as in "how should I study"
- ('syn_priprava','entity','příprava',   'priprava',   'priprava',   'priprav',  true, 'cs','init',true),
- ('syn_priprava','entity','připravit',  'pripravit',  'pripravit',  'pripravit',false,'cs','init',true),
- ('syn_priprava','entity','připravovat','pripravovat','pripravovat','priprav',  false,'cs','init',true),
- ('syn_priprava','entity','učit',       'ucit',       'ucit',       'ucit',     false,'cs','init',true);
+    IF NOT EXISTS (SELECT 1 FROM edu_ai.qa_synonym q
+                    WHERE q.group_id = seed.group_id AND q.lang = seed.lang
+                      AND q.kind = seed.kind AND q.term = seed.term) THEN
+      INSERT INTO edu_ai.qa_synonym
+             (group_id, kind, term, term_norm, term_lemma, term_stem, is_key, lang, source, is_active)
+      VALUES (seed.group_id, seed.kind, seed.term, seed.term_norm, seed.term_lemma,
+              seed.term_stem, seed.is_key, seed.lang, seed.source, seed.is_active);
+      IF NOT FOUND THEN
+        RAISE EXCEPTION '237: failed to insert % in %', seed.term, seed.group_id;
+      END IF;
+    END IF;
+  END LOOP;
+  IF n <> 10 THEN
+    RAISE EXCEPTION '237: incomplete synonym seed (% terms)', n;
+  END IF;
+END $$;
 
 -- "mam" without diacritics (lemma `mamit`) out of the coverage, like "mám" (`mit`)
 DELETE FROM edu_ai.qa_stopword
@@ -73,34 +96,8 @@ INSERT INTO edu_ai.qa_stopword (term, lang, is_active, note, scope, term_norm, t
 VALUES ('mamit', 'cs', true, '237: mam bez diakritiky', 'coverage', 'mam', 'mamit', 'mam')
 ON CONFLICT (lang, term, scope) DO NOTHING;
 
--- self-check: the groups and spellings are present with their term counts, none
--- of the groups touched here carries a rejected or too common token, and the
--- stop-word is there (a row an operator switched off stays off)
 DO $$
-DECLARE
-  want CONSTANT jsonb := '{"syn_gymnazium":2,"syn_priprava":4}';
-  g text;
-  n int;
 BEGIN
-  FOR g IN SELECT jsonb_object_keys(want) LOOP
-    SELECT count(*) INTO n FROM edu_ai.qa_synonym
-     WHERE group_id = g AND is_active AND lang = 'cs' AND kind = 'entity';
-    IF n <> (want ->> g)::int THEN
-      RAISE EXCEPTION '237: group % has % terms, expected %', g, n, want ->> g;
-    END IF;
-  END LOOP;
-  IF (SELECT count(*) FROM edu_ai.qa_synonym
-       WHERE group_id = 'syn_prijimacky' AND lang = 'cs'
-         AND term IN ('prijmacky', 'přímačky', 'přímačkách', 'primacky')) <> 4 THEN
-    RAISE EXCEPTION '237: admission-exam misspellings missing';
-  END IF;
-  IF EXISTS (SELECT 1 FROM edu_ai.qa_synonym
-              WHERE group_id IN ('syn_gymnazium', 'syn_priprava', 'syn_prijimacky', 'syn_priklad')
-                AND (term_lemma IN ('test', 'jpz', 'vysvetlit', 'naucit', 'kviz')
-                     OR term_norm IN ('test', 'jpz', 'vysvetlit', 'naucit', 'kviz')
-                     OR term_lemma = 'prijimackach')) THEN
-    RAISE EXCEPTION '237: a group carries a rejected or too common token (see "Rejected" above)';
-  END IF;
   IF NOT EXISTS (SELECT 1 FROM edu_ai.qa_stopword
                   WHERE scope = 'coverage' AND lang = 'cs' AND term = 'mamit') THEN
     RAISE EXCEPTION '237: coverage stop-word mamit missing';

@@ -78,12 +78,12 @@
     {
       "id": "231_qa_offer_exclude_conversation",
       "schema_after": "dc3bf000b3ee878ece0fc82345327dca682cf685edc1791b44fbf858d62a5290",
-      "sha256": "90ec65bd0f2fa89254cdcbf5f2f3aa34800d87918cb499b7d14f0469f6539dfd"
+      "sha256": "b7cd0942976a5472c022a6d998e23166fc956c5c10fdce7219fba8b1e2f4de85"
     },
     {
       "id": "232_guard_blocklist_before_meta",
       "schema_after": "dc3bf000b3ee878ece0fc82345327dca682cf685edc1791b44fbf858d62a5290",
-      "sha256": "7d34f9ae6201c4752a0ad05fdb41ee376b1152333e0d4f70c663adaac39d1d11"
+      "sha256": "499ed5c9346fe3f1e38ea8a4b909a503b8c2c3eb932575da5383dffe2378bbfe"
     },
     {
       "id": "233_capabilities_edu_ai_assistant",
@@ -98,7 +98,7 @@
     {
       "id": "235_synonyms_practice",
       "schema_after": "dc3bf000b3ee878ece0fc82345327dca682cf685edc1791b44fbf858d62a5290",
-      "sha256": "114806370347b30e623d06225bf156bd39b847a9ff57ee6594e2e9841ef08644"
+      "sha256": "0bd20da5e064a31e202a9cfac0ad8549385450556b7aab88705eb2471ac940ba"
     },
     {
       "id": "236_meta_app_questions_blocklist",
@@ -108,7 +108,7 @@
     {
       "id": "237_synonyms_preparation_typos",
       "schema_after": "dc3bf000b3ee878ece0fc82345327dca682cf685edc1791b44fbf858d62a5290",
-      "sha256": "9c748f495c9fa7f208e38b1b21c7d5cc9dcb04086fe92e89b59358bf5d063cc6"
+      "sha256": "97e51ad23ed0438dc37fc3790daa597d54592fe0c6fac35a9486408a99361fd2"
     }
   ],
   "postgres": {
